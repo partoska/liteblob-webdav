@@ -1,0 +1,223 @@
+#
+# LiteBlob WebDAV plugin - Stores LiteBlob objects on a WebDAV server.
+# Copyright (C) 2026 Fabrika Charvat s.r.o. All rights reserved.
+# Developed by Partoska Laboratory team, <https://lab.partoska.com>
+#
+# MIT License
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to
+# deal in the Software without restriction, including without limitation the
+# rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+# sell copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in
+# all copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+# FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+# IN THE SOFTWARE.
+#
+# You can contact the author(s) via email at ask <at> partoska.com.
+#
+
+# Branches test against LiteBlob main. The release workflow calls these
+# same builds with a LiteBlob tag and packages the tested installations.
+
+name: Build
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      liteblob_ref:
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  LITEBLOB_REF: ${{ inputs.liteblob_ref || 'main' }}
+jobs:
+  build-linux:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Checkout LiteBlob
+        uses: actions/checkout@v7
+        with:
+          repository: partoska/liteblob
+          ref: ${{ env.LITEBLOB_REF }}
+          path: liteblob
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake dpkg-dev file g++ libboost-dev libcurl4-openssl-dev
+      - name: Build and install LiteBlob
+        run: |
+          cmake -S liteblob -B liteblob/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build liteblob/build --parallel 4
+          cmake --install liteblob/build --prefix "$PWD/prefix"
+      - name: Build, test and install the plugin
+        run: |
+          ./build.sh -t -j 4 -- -DCMAKE_PREFIX_PATH="$PWD/prefix" \
+            -DCMAKE_MODULE_LINKER_FLAGS_RELEASE="-static-libstdc++ -static-libgcc"
+          ./build/liteblob_webdav
+          cmake --install build --prefix "$PWD/prefix"
+          cmake --install build --prefix "$PWD/dist"
+          cpack --config build/CPackConfig.cmake
+      - name: Test the installed plugin and the sanitizer build against Apache WebDAV
+        if: matrix.arch == 'amd64'
+        run: WEBDAV_TEST_CLI="$PWD/prefix/bin/liteblob" ./test.sh -l -DCMAKE_PREFIX_PATH="$PWD/prefix"
+      - name: Load the plugin from the Debian packages
+        run: |
+          cpack --config liteblob/build/CPackConfig.cmake -G DEB
+          sudo apt-get install -y ./liteblob/dist/*.deb ./dist/*.deb
+          # Only a loaded plugin can reject the option, before any request.
+          /usr/bin/liteblob serve --plugin webdav -o invalid_option=1 >load.log 2>&1 || true
+          grep -F "unknown option 'invalid_option'" load.log || { cat load.log; exit 1; }
+      - name: Upload the release plugin
+        uses: actions/upload-artifact@v7
+        with:
+          name: liteblob-webdav_linux_${{ matrix.arch }}
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+  build-macos:
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Checkout LiteBlob
+        uses: actions/checkout@v7
+        with:
+          repository: partoska/liteblob
+          ref: ${{ env.LITEBLOB_REF }}
+          path: liteblob
+      - name: Install dependencies
+        run: brew install boost
+      - name: Build and install LiteBlob
+        run: |
+          cmake -S liteblob -B liteblob/build -DCMAKE_BUILD_TYPE=Release -DWITH_CLI=OFF \
+            -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
+          cmake --build liteblob/build --parallel 4
+          cmake --install liteblob/build --prefix "$PWD/prefix"
+      - name: Build and run the offline tests
+        run: |
+          ./build.sh -t -j 4 -- -DCMAKE_PREFIX_PATH="$PWD/prefix" \
+            -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
+          ./build/liteblob_webdav
+          cmake --install build --prefix "$PWD/dist"
+          lipo dist/lib/libwebdav-liteblob.dylib -verify_arch x86_64
+          lipo dist/lib/libwebdav-liteblob.dylib -verify_arch arm64
+      - name: Upload the release plugin
+        uses: actions/upload-artifact@v7
+        with:
+          name: liteblob-webdav_darwin_universal
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+  build-windows:
+    strategy:
+      matrix:
+        include:
+          - runner: windows-2025
+            arch: amd64
+            msystem: UCRT64
+            package: mingw-w64-ucrt-x86_64
+            compiler: gcc
+          - runner: windows-11-arm
+            arch: arm64
+            msystem: CLANGARM64
+            package: mingw-w64-clang-aarch64
+            compiler: clang
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Checkout LiteBlob
+        uses: actions/checkout@v7
+        with:
+          repository: partoska/liteblob
+          ref: ${{ env.LITEBLOB_REF }}
+          path: liteblob
+      - name: Checkout curl
+        uses: actions/checkout@v7
+        with:
+          repository: curl/curl
+          ref: e84766b621302deca6061aa5687a24e73bfaabbe # curl 8.24.0
+          path: curl
+      - name: Install dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          cache: false
+          update: ${{ matrix.arch == 'arm64' }}
+          install: >-
+            ${{ matrix.package }}-${{ matrix.compiler }}
+            ${{ matrix.package }}-cmake
+            ${{ matrix.package }}-ninja
+            ${{ matrix.package }}-boost
+      # Use the Windows TLS stack and link libcurl into the plugin so
+      # that the zip needs no MSYS2 DLLs on the user's PATH.
+      - name: Build static libcurl with Schannel
+        shell: msys2 {0}
+        run: |
+          set -e
+          cmake -S curl -B curl/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DBUILD_CURL_EXE=OFF \
+            -DBUILD_TESTING=OFF -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF \
+            -DENABLE_CURL_MANUAL=OFF -DCURL_USE_SCHANNEL=ON -DCURL_USE_OPENSSL=OFF \
+            -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF -DUSE_NGHTTP2=OFF \
+            -DUSE_LIBIDN2=OFF -DCURL_ZLIB=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF
+          cmake --build curl/build --parallel 4
+          cmake --install curl/build --prefix "$PWD/prefix"
+      - name: Build and install LiteBlob
+        shell: msys2 {0}
+        run: |
+          set -e
+          cmake -S liteblob -B liteblob/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build liteblob/build --parallel 4
+          cmake --install liteblob/build --prefix "$PWD/prefix"
+      - name: Build and run the offline tests
+        shell: msys2 {0}
+        run: |
+          set -e
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DWITH_TESTS=ON \
+            -DCMAKE_PREFIX_PATH="$PWD/prefix" -DCURL_DIR="$PWD/prefix/lib/cmake/CURL" \
+            -DCMAKE_MODULE_LINKER_FLAGS=-static -DCMAKE_EXE_LINKER_FLAGS=-static
+          cmake --build build --parallel 4
+          ./build/liteblob_webdav.exe
+          cmake --install build --prefix "$PWD/prefix"
+          cmake --install build --prefix "$PWD/dist"
+          cp curl/COPYING dist/share/doc/liteblob-webdav/LICENSE-curl.txt
+      - name: Load the installed plugin without MSYS2 on PATH
+        shell: msys2 {0}
+        run: |
+          # Only a loaded plugin can reject the option, before any request.
+          PATH=/c/Windows/System32:/c/Windows ./prefix/bin/liteblob.exe serve \
+            --plugin webdav -o invalid_option=1 >build/load.log 2>&1 || true
+          grep -F "unknown option 'invalid_option'" build/load.log || { cat build/load.log; exit 1; }
+      - name: Upload the release plugin
+        uses: actions/upload-artifact@v7
+        with:
+          name: liteblob-webdav_windows_${{ matrix.arch }}
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
