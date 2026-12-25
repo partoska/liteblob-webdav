@@ -41,7 +41,7 @@ concurrency:
   cancel-in-progress: false
 env:
   # This tag must already exist in partoska/liteblob.
-  LITEBLOB_TAG: v2.0.0
+  LITEBLOB_TAG: v2.0.1
 jobs:
   check-version:
     runs-on: ubuntu-24.04
@@ -84,7 +84,7 @@ jobs:
           set -euo pipefail
           mkdir release
           DOC=share/doc/liteblob-webdav
-          for PLATFORM in linux_amd64 linux_arm64 darwin_universal windows_amd64 windows_arm64; do
+          for PLATFORM in linux_amd64 linux_arm64 linux_armhf darwin_universal windows_amd64 windows_arm64; do
             DIR="artifacts/liteblob-webdav_$PLATFORM"
             ARCHIVE="$PWD/release/liteblob-webdav_${VERSION}_$PLATFORM"
             test -s "$DIR/$DOC/LICENSE.txt"

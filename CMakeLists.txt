@@ -27,7 +27,7 @@
 #
 
 cmake_minimum_required(VERSION 3.20)
-project(liteblob-webdav VERSION 1.0.0 LANGUAGES CXX)
+project(liteblob-webdav VERSION 1.0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,6 +51,10 @@ else()
     if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         string(APPEND CMAKE_CXX_FLAGS_RELEASE " -fno-declone-ctor-dtor")
     endif()
+endif()
+if(UNIX AND NOT APPLE)
+    # Spool files over 2 GiB on 32-bit systems, too.
+    add_compile_definitions(_FILE_OFFSET_BITS=64)
 endif()
 if(WITH_SANITIZERS AND NOT MSVC)
     add_compile_options(-fno-omit-frame-pointer -fsanitize=address,undefined
@@ -110,6 +114,8 @@ install(FILES LICENSE.txt DESTINATION "${CMAKE_INSTALL_DOCDIR}")
 if(UNIX AND NOT APPLE)
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
         set(CPACK_ARCH "arm64")
+    elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "arm")
+        set(CPACK_ARCH "armhf")
     else()
         set(CPACK_ARCH "amd64")
     endif()

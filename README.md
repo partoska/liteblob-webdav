@@ -1,6 +1,6 @@
 # LiteBlob WebDAV plugin
 
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://github.com/partoska/liteblob-webdav/releases/tag/v1.0.0)
+[![Version](https://img.shields.io/badge/version-1.0.1-blue.svg)](https://github.com/partoska/liteblob-webdav/releases/tag/v1.0.1)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE.txt)
 [![Build](https://github.com/partoska/liteblob-webdav/actions/workflows/build.yml/badge.svg)](https://github.com/partoska/liteblob-webdav/actions/workflows/build.yml)
 
@@ -57,8 +57,9 @@ liteblob get "$id"    # prints Build passed
 Download the archive for your LiteBlob executable from
 [GitHub Releases](https://github.com/partoska/liteblob-webdav/releases).
 The release notes give the LiteBlob version used for the build.
-Choose `amd64` for x64 or `arm64` for ARM64. The universal macOS archive
-supports both Intel and Apple Silicon.
+Choose `amd64` for x64, `arm64` for ARM64 or `armhf` for 32-bit Raspberry Pi
+OS (ARMv6 and newer). The universal macOS archive supports both Intel and
+Apple Silicon.
 
 Verify the archive against `SHA256SUMS`, then unpack it into your LiteBlob
 installation prefix (the directory containing `bin`). The plugin will be
@@ -74,14 +75,14 @@ sudo apt install ./liteblob-webdav_<version>_linux_amd64.deb
 
 | Platform | Archive suffix | Installed library |
 |---|---|---|
-| Linux | `linux_amd64.tar.gz`, `linux_arm64.tar.gz` | `lib/libwebdav-liteblob.so` |
+| Linux | `linux_amd64.tar.gz`, `linux_arm64.tar.gz`, `linux_armhf.tar.gz` | `lib/libwebdav-liteblob.so` |
 | macOS | `darwin_universal.tar.gz` | `lib/libwebdav-liteblob.dylib` |
 | Windows | `windows_amd64.zip`, `windows_arm64.zip` | `bin/webdav-liteblob.dll` |
 
-Linux builds target Ubuntu 24.04 and use the system libcurl. The macOS
-build requires macOS 13.3 or newer. The Windows DLL includes libcurl and
-uses Windows TLS (Schannel). For a standalone `liteblob.exe`, put
-`webdav-liteblob.dll` next to it.
+Linux builds target Ubuntu 24.04 (`armhf`: Raspberry Pi OS 13) and use the
+system libcurl. The macOS build requires macOS 13.3 or newer. The Windows
+DLL includes libcurl and uses Windows TLS (Schannel). For a standalone
+`liteblob.exe`, put `webdav-liteblob.dll` next to it.
 
 For a different location, pass `--plugin-path` with the library directory,
 set `LITEBLOB_PLUGIN_PATH`, or give the full library path, e.g.

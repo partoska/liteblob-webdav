@@ -99,6 +99,55 @@ jobs:
           path: dist/
           retention-days: 7
           if-no-files-found: error
+  # Raspberry Pi OS under QEMU, in the image LiteBlob builds its own armhf
+  # packages in.
+  build-linux-armhf:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Checkout LiteBlob
+        uses: actions/checkout@v7
+        with:
+          repository: partoska/liteblob
+          ref: ${{ env.LITEBLOB_REF }}
+          path: liteblob
+      - name: Register QEMU handlers
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: arm
+      - name: Build the build image
+        run: docker build --platform linux/arm/v6 -t liteblob-armhf liteblob/.github/armhf
+      - name: Build, test, package and load the plugin (ARMv6)
+        run: |
+          docker run --rm --platform linux/arm/v6 -v "$PWD":/src -w /src \
+            liteblob-armhf bash -eu -o pipefail -c '
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends libcurl4-openssl-dev
+              cmake -S liteblob -B liteblob/build -DCMAKE_BUILD_TYPE=Release
+              cmake --build liteblob/build --parallel "$(nproc)"
+              cmake --install liteblob/build --prefix "$PWD/prefix"
+              ./build.sh -t -j "$(nproc)" -- -DCMAKE_PREFIX_PATH="$PWD/prefix" \
+                -DCMAKE_MODULE_LINKER_FLAGS_RELEASE="-static-libstdc++ -static-libgcc"
+              ./build/liteblob_webdav
+              cmake --install build --prefix "$PWD/dist"
+              cpack --config build/CPackConfig.cmake
+              cpack --config liteblob/build/CPackConfig.cmake -G DEB
+              apt-get install -y ./liteblob/dist/*.deb ./dist/*.deb
+              # Only a loaded plugin can reject the option, before any request.
+              /usr/bin/liteblob serve --plugin webdav -o invalid_option=1 >load.log 2>&1 || true
+              grep -F "unknown option '"'"'invalid_option'"'"'" load.log || { cat load.log; exit 1; }
+              chown -R '"$(id -u):$(id -g)"' dist
+            '
+      - name: Verify ARMv6 output
+        run: liteblob/.github/scripts/check-armv6.sh dist/lib/libwebdav-liteblob.so
+      - name: Upload the release plugin
+        uses: actions/upload-artifact@v7
+        with:
+          name: liteblob-webdav_linux_armhf
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
   build-macos:
     runs-on: macos-26
     steps:
